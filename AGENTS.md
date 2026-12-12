@@ -6,6 +6,35 @@ This file provides guidance to AI coding assistants when working with code in th
 
 Subworthy is a Laravel 13 RSS/podcast aggregator that collects content from subscribed feeds and delivers it as a personalised daily newsletter email. Users subscribe to feed URLs (individually or via OPML upload), configure delivery schedules and per-subscription filters, and receive a single daily digest. Imported posts are summarised and categorised by an AI agent built on `laravel/ai`.
 
+## Ways of working
+
+Work follows Linear, a branch and a pull request, unless Phil says otherwise for a particular piece of work:
+
+1. **An issue first.** Every piece of work, whether a feature, a fix or a change being discussed, starts as an issue in the Linear team **Subworthy** (SUB). Work in several connected parts gets a Linear **project** to hold its issues. Only pick up work that has an issue: if there isn't one, say so and create it first.
+2. **A branch per issue.** Never work on `main`. Make the issue's branch from `main`, in a worktree under `~/Herd/subworthy-worktrees` (such as `~/Herd/subworthy-worktrees/sub-3`). Branch names start with what the work comes from:
+   - **A Linear issue:** Linear's own branch name for it (the issue's `gitBranchName`, or **Copy git branch name**, Cmd + Shift + .), as it is: `feature/` then the issue's id and title, such as `feature/sub-123-fix-login-error`. Linear finds the issue from the id, so the PR shows on it.
+   - **A skill run with no issue** (such as `simplify` or `code-review`): the skill's name and the run's date, such as `simplify/2026-12-13`. Anything it leaves undone goes in Linear as issues.
+   - **Anything else without an issue,** when Phil has said to go ahead without one: `no-issue/` and a short name, such as `no-issue/fix-readme-typo`, or `chore/` for tooling and ways-of-working changes.
+3. **A pull request to land it.** When it's ready for review, run the checks below, push the branch and open a PR (`gh pr create`) with `Fixes SUB-n` in its description. A branch can build on another's PR (stacked PRs). Work reaches `main` only when the PR is merged, and only Phil decides when that happens.
+
+Merging into `main` doesn't deploy (see Deploying, below), but `main` is what the next deploy sends live, so a PR is merged only when it's ready to go live.
+
+A new worktree has no `.env`, `vendor` or `node_modules`. Set one up as CI does: `cp .env.example .env && php artisan key:generate`, `composer install`, `npm ci && npm run build`. The tests don't need a database of their own (see Testing conventions).
+
+## Before pushing
+
+Before every push, run the checks and push only when they pass:
+
+```shell
+npm run build && composer ci:check
+```
+
+`composer ci:check` is Pint in test mode and the whole PHPUnit suite. GitHub Actions runs the same on pushes to `main` and on pull requests (see Continuous integration), but don't push and wait for it to find out. Say in the reply what was run and how it went; if something fails that isn't from the change being pushed, say so rather than pushing silently.
+
+## Deploying
+
+Forge's push-to-deploy is off, so pushing or merging `main` doesn't change production. The site is deployed by hand with the Forge CLI, through the `deploy-website` skill (`.claude/skills/deploy-website`): it checks whether what's changed since the live release affects the running site at all (docs, `.claude/` and tests alone don't), runs the checks, looks at migrations and anything the server needs first, deploys, and confirms the new commit is live. A deploy is a production change, migrations included, so it happens only when Phil asks or agrees.
+
 ## Development environment
 
 This project runs under Laravel Herd. The scheduler and queue worker must be running to process feeds and dispatch issues:
@@ -26,11 +55,13 @@ npm run build     # production build
 
 ```shell
 php artisan migrate            # run migrations
+composer ci:check              # Pint in test mode + the full test suite (run before every push)
 php artisan test               # run full test suite
 php artisan test --filter=Foo  # run a single test class or method
 ./vendor/bin/phpunit           # alternative test runner
 php artisan tinker             # REPL
 ./vendor/bin/pint --dirty      # format changed files (Laravel preset)
+composer lint                  # format everything with Pint
 
 php artisan posts:backfill-summaries   # dispatch SummarisePost for posts missing summary/themes
 ```
@@ -102,13 +133,13 @@ Users have a public profile at `/@{username}` showing their issue archive. Issue
 
 ### Testing conventions
 
-Tests are PHPUnit, almost all under `tests/Feature`. They extend `Tests\TestCase` and add the `RefreshDatabase` trait per class. `phpunit.xml` forces array cache/session, the array mailer, the sync queue, and `HONEYPOT_ENABLED=false` — but it does **not** override `DB_CONNECTION` (the sqlite in-memory lines are commented out), so tests run against whatever database `.env` points at, and `RefreshDatabase` will wipe it. Use the model factories in `database/factories` rather than building rows by hand.
+Tests are PHPUnit, almost all under `tests/Feature`. They extend `Tests\TestCase` and add the `RefreshDatabase` trait per class when they touch the database. `phpunit.xml` forces in-memory SQLite (`DB_CONNECTION=sqlite`, `DB_DATABASE=:memory:`), array cache/session, the array mailer, the sync queue, `HONEYPOT_ENABLED=false` and a dummy `OPENAI_API_KEY` (so `SummarisePost` runs against `PostSummariser::fake()` rather than returning early). Real environment variables still win over `phpunit.xml`, which is how CI points the suite at a migrated SQLite file instead. Use the model factories in `database/factories` rather than building rows by hand.
 
-`PostFilterServiceTest` and `PublicRoutesTest` omit `RefreshDatabase` and hit the database anyway, so the suite needs an already-migrated schema and cannot run against `DB_DATABASE=:memory:`. That is why CI migrates a file-based SQLite database before running tests.
+The PHP `tidy` extension changes what HTMLPurifier outputs when `Output.TidyFormat` is on, and GitHub's runners have it while Herd and production don't. `DefaultFormatter` leaves that option off so output is the same everywhere.
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests: a `lint` job running `pint --test` with `continue-on-error` (report only — style never fails the build), and a `tests` job that builds the frontend (`@vite` in the layouts means views cannot render without a manifest), migrates a SQLite database, and runs `php artisan test --compact`.
+`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests: a `lint` job running `pint --test` with `continue-on-error` (report only in CI, though `composer ci:check` fails on it locally), and a `tests` job that builds the frontend (`@vite` in the layouts means views cannot render without a manifest), migrates a SQLite database, and runs `php artisan test --compact`.
 
 ### Known gotchas
 
@@ -130,24 +161,17 @@ Detailed rules for Laravel and Livewire live in `.claude/rules/` and auto-load w
 
 # Laravel Boost Guidelines
 
-The Laravel Boost guidelines are specifically curated by Laravel maintainers for this application. These guidelines should be followed closely to ensure the best experience when building Laravel applications.
-
 ## Foundational Context
 
-This application is a Laravel application and its main Laravel ecosystems package & versions are below. You are an expert with them all. Ensure you abide by these specific packages & versions.
+This application is a Laravel application running on PHP 8.4. Always use the APIs that match the installed major version of each package — do not assume a version.
 
-- php - 8.4
-- laravel/ai (AI) - v0
-- laravel/framework (LARAVEL) - v13
-- laravel/prompts (PROMPTS) - v0
-- livewire/livewire (LIVEWIRE) - v4
-- laravel/boost (BOOST) - v2
-- laravel/mcp (MCP) - v0
-- phpunit/phpunit (PHPUNIT) - v12
+Before relying on a package's API, confirm its installed version:
+- PHP packages: run `composer show --direct` to list direct dependencies with versions, or `composer show <vendor/package>` for a single package.
+- JS packages: check `package.json` for the installed versions.
 
 ## Skills Activation
 
-This project has domain-specific skills available in `**/skills/**`. You MUST activate the relevant skill whenever you work in that domain—don't wait until you're stuck.
+This project has domain-specific skills available in `**/skills/**`. You MUST activate the relevant skill whenever you work in that domain — don't wait until you're stuck.
 
 ## Conventions
 
@@ -166,15 +190,11 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Frontend Bundling
 
-- If the user doesn't see a frontend change reflected in the UI, it could mean they need to run `npm run build`, `npm run dev`, or `composer run dev`. Ask them.
+- If a frontend change doesn't show in the UI or you get a "Unable to locate file in Vite manifest" error, run `npm run build` or ask the user to run `npm run dev`.
 
 ## Documentation Files
 
 - You must only create documentation files if explicitly requested by the user.
-
-## Replies
-
-- Be concise in your explanations - focus on what's important rather than explaining obvious details.
 
 === boost rules ===
 
@@ -190,7 +210,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Searching Documentation (IMPORTANT)
 
-- Always use `search-docs` before making code changes. Do not skip this step. It returns version-specific docs based on installed packages automatically.
+- Use `search-docs` before changes that depend on Laravel ecosystem APIs, behavior, configuration, or version-specific syntax. Skip it for copy-only edits and other changes where package documentation is irrelevant. Reuse sufficient results already in context instead of searching again.
 - Pass a `packages` array to scope results when you know which packages are relevant.
 - Use multiple broad, topic-based queries: `['rate limiting', 'routing rate limiting', 'routing']`. Expect the most relevant results first.
 - Do not add package names to queries because package info is already shared. Use `test resource table`, not `filament 4 test resource table`.
@@ -202,12 +222,15 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 3. Combine words and phrases for mixed queries: `middleware "rate limit"`.
 4. Use multiple queries for OR logic: `queries=["authentication", "middleware"]`.
 
+## Project Rules
+
+- This project contains committed, area-grouped rules in `.ai/rules` when that directory exists, including path-scoped framework guidelines under `.ai/rules/boost`. Before you enter plan mode or create/edit any file, you MUST first: open @.ai/rules/index.md (it maps file globs to rule files), read every rule file whose globs cover the path(s) in scope, and run `grep -rin 'keyword' .ai/rules` to catch what a path match alone misses. Do not write code until you have read and are following every matching rule. If `.ai/rules` does not exist, continue without it.
+
 ## Artisan
 
 - Run Artisan commands directly via the command line (e.g., `php artisan route:list`). Use `php artisan list` to discover available commands and `php artisan [command] --help` to check parameters.
 - Inspect routes with `php artisan route:list`. Filter with: `--method=GET`, `--name=users`, `--path=api`, `--except-vendor`, `--only-vendor`.
 - Read configuration values using dot notation: `php artisan config:show app.name`, `php artisan config:show database.default`. Or read config files directly from the `config/` directory.
-- To check environment variables, read the `.env` file directly.
 
 ## Tinker
 
@@ -232,19 +255,15 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 - Laravel can be deployed using [Laravel Cloud](https://cloud.laravel.com/), which is the fastest way to deploy and scale production Laravel applications.
 
-=== herd rules ===
-
-# Laravel Herd
-
-- The application is served by Laravel Herd at `https?://[kebab-case-project-dir].test`. Use the `get-absolute-url` tool to generate valid URLs. Never run commands to serve the site. It is always available.
-- Use the `herd` CLI to manage services, PHP versions, and sites (e.g. `herd sites`, `herd services:start <service>`, `herd php:list`). Run `herd list` to discover all available commands.
-
 === tests rules ===
 
 # Test Enforcement
 
-- Every change must be programmatically tested. Write a new test or update an existing test, then run the affected tests to make sure they pass.
-- Run the minimum number of tests needed to ensure code quality and speed. Use `php artisan test --compact` with a specific filename or filter.
+- Add or update tests for behavior and logic changes when a test provides meaningful regression coverage.
+- Pure copy, styling, and layout-only changes do not require new or updated tests.
+- When test coverage applies, run the affected tests and ensure they pass.
+- Test the changed behavior and its important failure modes, but do not add tests beyond them.
+- Read the `testing-best-practices` skill before writing tests.
 
 === laravel/core rules ===
 
@@ -272,34 +291,33 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - Faker: Use methods such as `$this->faker->word()` or `fake()->randomDigit()`. Follow existing conventions whether to use `$this->faker` or `fake()`.
 - When creating tests, make use of `php artisan make:test [options] {name}` to create a feature test, and pass `--unit` to create a unit test. Most tests should be feature tests.
 
-## Vite Error
-
-- If you receive an "Illuminate\Foundation\ViteException: Unable to locate file in Vite manifest" error, you can run `npm run build` or ask the user to run `npm run dev` or `composer run dev`.
-
 === livewire/core rules ===
 
 # Livewire
 
-- Livewire allow to build dynamic, reactive interfaces in PHP without writing JavaScript.
+- Livewire allows you to build dynamic, reactive interfaces in PHP without writing JavaScript.
 - You can use Alpine.js for client-side interactions instead of JavaScript frameworks.
 - Keep state server-side so the UI reflects it. Validate and authorize in actions as you would in HTTP requests.
+
+=== pint/core rules ===
+
+# Laravel Pint Code Formatter
+
+- If you have modified any PHP files, you must run `vendor/bin/pint --dirty --format agent` before finalizing changes to ensure your code matches the project's expected style.
+- Do not run `vendor/bin/pint --test --format agent`, simply run `vendor/bin/pint --format agent` to fix any formatting issues.
 
 === phpunit/core rules ===
 
 # PHPUnit
 
-- This application uses PHPUnit for testing. All tests must be written as PHPUnit classes. Use `php artisan make:test --phpunit {name}` to create a new test.
-- If you see a test using "Pest", convert it to PHPUnit.
-- Every time a test has been updated, run that singular test.
-- When the tests relating to your feature are passing, ask the user if they would like to also run the entire test suite to make sure everything is still passing.
-- Tests should cover all happy paths, failure paths, and edge cases.
-- You must not remove any tests or test files from the tests directory without approval. These are not temporary or helper files; these are core to the application.
+- This project uses PHPUnit. Create tests with `php artisan make:test --phpunit {name}`.
+- Do not include the test suite directory in `{name}`. Use `SomeFeatureTest`, not `Feature/SomeFeatureTest`.
+- Read the `testing-best-practices` skill for guidance on coverage, naming, structure, dependency isolation, and review.
 
 ## Running Tests
 
-- Run the minimal number of tests, using an appropriate filter, before finalizing.
-- To run all tests: `php artisan test --compact`.
-- To run all tests in a file: `php artisan test --compact tests/Feature/ExampleTest.php`.
-- To filter on a particular test name: `php artisan test --compact --filter=testName` (recommended after making a change to a related file).
+- Run the narrowest set of tests that covers the change. Pass a file path or `--filter=testName` to `php artisan test --compact`.
+- Rerun a test after each change to it.
+- Run `vendor/bin/phpunit` to call the test runner directly. It accepts the same file path and `--filter=testName` arguments.
 
 </laravel-boost-guidelines>
