@@ -33,7 +33,7 @@ class FetchFullPostTest extends TestCase
     public function test_fetcher_result_is_returned(): void
     {
         $post = Post::factory()->create();
-        $fetcher = $this->createMock(FetcherContract::class);
+        $fetcher = $this->createStub(FetcherContract::class);
         $fetcher->method('fetch')->willReturn('fetched-content');
 
         $result = (new FetchFullPost($post, $fetcher))->handle();
@@ -46,7 +46,7 @@ class FetchFullPostTest extends TestCase
         Queue::fake([SummarisePost::class]);
 
         $post = Post::factory()->create();
-        $fetcher = $this->createMock(FetcherContract::class);
+        $fetcher = $this->createStub(FetcherContract::class);
 
         (new FetchFullPost($post, $fetcher))->handle();
 
@@ -60,7 +60,7 @@ class FetchFullPostTest extends TestCase
         $post = Post::factory()->create();
 
         // A prune between queueing and running would previously make the job dispatch null
-        $fetcher = $this->createMock(FetcherContract::class);
+        $fetcher = $this->createStub(FetcherContract::class);
         $fetcher->method('fetch')->willReturnCallback(fn (Post $p) => $p->delete());
 
         (new FetchFullPost($post, $fetcher))->handle();
