@@ -31,5 +31,6 @@
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="HONEYPOT_ENABLED" value="false"/>
         <env name="FEED_BLOCK_PRIVATE_URLS" value="false"/>
+        <env name="OPENAI_API_KEY" value="test-key"/>
     </php>
 </phpunit>
