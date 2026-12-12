@@ -15,7 +15,7 @@
         "ezyang/htmlpurifier": "^4.13",
         "guzzlehttp/guzzle": "^8.0",
         "laminas/laminas-feed": "^2.14",
-        "laravel/ai": "^0.7.0",
+        "laravel/ai": "^1.6",
         "laravel/framework": "^13.0",
         "laravel/tinker": "^3.0",
         "league/uri": "^7.0",
