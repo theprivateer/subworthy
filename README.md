@@ -206,11 +206,10 @@ Daily jobs prune `Post` and `Issue` records older than a month and remove feeds 
 
 ## Testing
 
-The suite is PHPUnit, split into `tests/Unit` and `tests/Feature`, with almost all coverage in the feature suite. Tests run against the connection configured in `.env`; `phpunit.xml` forces array cache/session, the array mailer, the sync queue, and disables the honeypot.
-
-Most classes use `RefreshDatabase`, but a few (`PostFilterServiceTest`, `PublicRoutesTest`) do not and expect an already-migrated schema — so the suite needs a real, migrated database and will not run against `DB_DATABASE=:memory:`. Note that `RefreshDatabase` will wipe whatever database `.env` points at.
+The suite is PHPUnit, split into `tests/Unit` and `tests/Feature`, with almost all coverage in the feature suite. `phpunit.xml` runs it on in-memory SQLite, so it never touches the database in `.env`. It also forces array cache/session, the array mailer and the sync queue, disables the honeypot, and sets a dummy `OPENAI_API_KEY` so the summary tests run against the faked agent.
 
 ```shell
+composer ci:check                       # Pint in test mode + the full suite: run before every push
 php artisan test                        # full suite
 php artisan test --compact              # compact output
 php artisan test --filter=CheckFeedTest # a single class or method
