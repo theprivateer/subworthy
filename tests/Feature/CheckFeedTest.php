@@ -13,14 +13,18 @@ use App\Models\Post;
 use Carbon\Carbon;
 use GuzzleHttp\Client;
 use GuzzleHttp\ClientInterface as GuzzleClientInterface;
+use GuzzleHttp\Exception\ClientException;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\ServerException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Laminas\Feed\Reader\Reader;
+use PHPUnit\Framework\AssertionFailedError;
 use Tests\TestCase;
 
 class CheckFeedTest extends TestCase
@@ -344,6 +348,128 @@ class CheckFeedTest extends TestCase
             ->once()
             ->withArgs(fn (string $message, array $context) => $message === 'CheckFeed failed'
                 && $context['feed_id'] === $feed->id);
+    }
+
+    // -------------------------------------------------------------------------
+    // failing feeds
+    // -------------------------------------------------------------------------
+
+    /**
+     * @param  Response|\Throwable  $answer
+     */
+    private function bindAnswer($answer): void
+    {
+        $stack = HandlerStack::create(new MockHandler([$answer]));
+        $this->app->bind(GuzzleClientInterface::class, fn () => new Client(['handler' => $stack]));
+    }
+
+    private function checkFails(Feed $feed): void
+    {
+        try {
+            CheckFeed::dispatchSync($feed);
+            $this->fail('The check should have failed.');
+        } catch (\Throwable $e) {
+            if ($e instanceof AssertionFailedError) {
+                throw $e;
+            }
+        }
+    }
+
+    public function test_a_failed_check_records_when_and_why_but_keeps_checking_soon(): void
+    {
+        $this->travelTo('2026-12-13 08:30:00');
+        $feed = Feed::factory()->create();
+        $this->bind500Response();
+
+        $this->checkFails($feed);
+
+        $feed->refresh();
+        $this->assertSame('2026-12-13 08:30:00', $feed->failing_since->toDateTimeString());
+        $this->assertSame('The feed answered 500 Internal Server Error.', $feed->last_error);
+        $this->assertFalse($feed->isCheckedDaily());
+        $this->assertSame('0845', $feed->next_check_at);
+    }
+
+    public function test_a_feed_failing_for_a_day_is_checked_daily(): void
+    {
+        $this->travelTo('2026-12-13 08:30:00');
+        $feed = Feed::factory()->create(['next_check_at' => '0830']);
+        $feed->forceFill(['failing_since' => '2026-12-12 08:00:00'])->save();
+        $this->bind500Response();
+
+        $this->checkFails($feed);
+
+        $feed->refresh();
+        $this->assertTrue($feed->isCheckedDaily());
+        $this->assertSame('2026-12-12 08:00:00', $feed->failing_since->toDateTimeString());
+        $this->assertSame('0829', $feed->next_check_at);
+    }
+
+    public function test_a_feed_failing_for_less_than_a_day_is_not_checked_daily_yet(): void
+    {
+        $this->travelTo('2026-12-13 08:30:00');
+        $feed = Feed::factory()->create();
+        $feed->forceFill(['failing_since' => '2026-12-12 09:00:00'])->save();
+        $this->bind500Response();
+
+        $this->checkFails($feed);
+
+        $this->assertFalse($feed->fresh()->isCheckedDaily());
+    }
+
+    public function test_a_gone_feed_is_checked_daily_straight_away(): void
+    {
+        $this->travelTo('2026-12-13 08:30:00');
+        $feed = Feed::factory()->create();
+        $this->bindAnswer(new Response(410));
+
+        $this->checkFails($feed);
+
+        $feed->refresh();
+        $this->assertTrue($feed->isCheckedDaily());
+        $this->assertSame('The feed answered 410 Gone.', $feed->last_error);
+        $this->assertSame('0829', $feed->next_check_at);
+    }
+
+    public function test_a_daily_feed_that_fails_again_stays_daily(): void
+    {
+        $this->travelTo('2026-12-13 08:30:00');
+        $feed = Feed::factory()->create();
+        $feed->forceFill(['failing_since' => '2026-12-01 08:00:00', 'checked_daily_since' => '2026-12-02 08:00:00'])->save();
+        $this->bindAnswer(new ClientException('Not Found', new Request('GET', $feed->url), new Response(404)));
+
+        $this->checkFails($feed);
+
+        $feed->refresh();
+        $this->assertSame('2026-12-02 08:00:00', $feed->checked_daily_since->toDateTimeString());
+        $this->assertSame('The feed answered 404 Not Found.', $feed->last_error);
+        $this->assertSame('0829', $feed->next_check_at);
+    }
+
+    public function test_a_connection_failure_keeps_the_first_line_of_its_message(): void
+    {
+        $feed = Feed::factory()->create();
+        $this->bindAnswer(new ConnectException("cURL error 6: Could not resolve host: gone.example\nmore detail", new Request('GET', $feed->url)));
+
+        $this->checkFails($feed);
+
+        $this->assertSame('cURL error 6: Could not resolve host: gone.example', $feed->fresh()->last_error);
+    }
+
+    public function test_a_successful_check_puts_a_daily_feed_back_on_the_hourly_schedule(): void
+    {
+        $this->travelTo('2026-12-13 08:30:00');
+        $feed = Feed::factory()->create();
+        $feed->forceFill(['failing_since' => '2026-12-01 08:00:00', 'checked_daily_since' => '2026-12-02 08:00:00', 'last_error' => 'The feed answered 404 Not Found.'])->save();
+        $this->bindMockResponse($this->feedXml());
+
+        CheckFeed::dispatchSync($feed);
+
+        $feed->refresh();
+        $this->assertNull($feed->failing_since);
+        $this->assertNull($feed->checked_daily_since);
+        $this->assertNull($feed->last_error);
+        $this->assertSame('0930', $feed->next_check_at);
     }
 
     public function test_the_job_declares_retries_and_a_spaced_backoff(): void

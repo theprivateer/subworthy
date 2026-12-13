@@ -125,7 +125,19 @@ class ReadingToolsTest extends TestCase
             ->assertStructuredContentCount(1, 'items')
             ->assertStructuredContentPath('items.0.id', $subscription->id)
             ->assertStructuredContentPath('items.0.title', 'Example Blog')
-            ->assertStructuredContentPath('items.0.filters.0.pattern', 'sponsored');
+            ->assertStructuredContentPath('items.0.filters.0.pattern', 'sponsored')
+            ->assertStructuredContentPath('items.0.checked_daily', false)
+            ->assertStructuredContentPath('items.0.last_error', null);
+    }
+
+    public function test_subscriptions_says_when_a_feed_is_failing(): void
+    {
+        $this->feed->forceFill(['failing_since' => '2026-12-01 08:00:00', 'checked_daily_since' => '2026-12-02 08:00:00', 'last_error' => 'The feed answered 410 Gone.'])->save();
+
+        SubworthyServer::actingAs($this->reader)->tool(Subscriptions::class)
+            ->assertStructuredContentPath('items.0.failing_since', '2026-12-01T08:00:00+00:00')
+            ->assertStructuredContentPath('items.0.last_error', 'The feed answered 410 Gone.')
+            ->assertStructuredContentPath('items.0.checked_daily', true);
     }
 
     public function test_read_later_lists_the_readers_saved_posts(): void

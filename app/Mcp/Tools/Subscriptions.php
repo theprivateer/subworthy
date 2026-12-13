@@ -13,7 +13,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('subscriptions')]
-#[Description('The feeds you subscribe to, in the order you added them: each with its id (for unsubscribe and add_filter), title, feed address, website, whether it\'s a YouTube channel and leaves out Shorts, and its filters (id, field, operator and pattern). A post matching any of a subscription\'s filters is left out of your issues.')]
+#[Description('The feeds you subscribe to, in the order you added them: each with its id (for unsubscribe and add_filter), title, feed address, website, whether it\'s a YouTube channel and leaves out Shorts, and its filters (id, field, operator and pattern), and whether its feed is failing: since when, why, and whether Subworthy has dropped to checking it once a day (after a day of failures, or straight away when the feed is gone). A post matching any of a subscription\'s filters is left out of your issues.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class Subscriptions extends SubworthyTool
@@ -31,6 +31,9 @@ class Subscriptions extends SubworthyTool
                 'website' => $subscription->feed->link,
                 'youtube' => $subscription->feed->isVideoFeed(),
                 'exclude_shorts' => $subscription->exclude_shorts,
+                'failing_since' => $subscription->feed->failing_since?->toIso8601String(),
+                'last_error' => $subscription->feed->last_error,
+                'checked_daily' => $subscription->feed->isCheckedDaily(),
                 'filters' => $subscription->filters->map(fn (Filter $filter) => [
                     'id' => $filter->id,
                     'field' => $filter->field,

@@ -185,4 +185,11 @@ class SchedulerTest extends TestCase
 
         return $ref->getValue($job)->id;
     }
+
+    public function test_failed_jobs_are_pruned_daily_keeping_a_week(): void
+    {
+        $this->artisan('schedule:list')
+            ->expectsOutputToContain('queue:prune-failed --hours=168')
+            ->assertSuccessful();
+    }
 }

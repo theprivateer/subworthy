@@ -56,6 +56,24 @@ class HomeControllerTest extends TestCase
         $this->assertSame(1, substr_count($response->getContent(), '>Video feed</span>'));
     }
 
+    public function test_a_feed_checked_daily_is_flagged_with_its_reason(): void
+    {
+        $user = User::factory()->create();
+        $dead = Feed::factory()->create(['title' => 'Dead Feed']);
+        $dead->forceFill(['failing_since' => '2026-12-01 08:00:00', 'checked_daily_since' => '2026-12-02 08:00:00', 'last_error' => 'The feed answered 410 Gone.'])->save();
+        $failingBriefly = Feed::factory()->create(['title' => 'Briefly Failing']);
+        $failingBriefly->forceFill(['failing_since' => now(), 'last_error' => 'The feed answered 503 Service Unavailable.'])->save();
+
+        Subscription::factory()->create(['user_id' => $user->id, 'feed_id' => $dead->id]);
+        Subscription::factory()->create(['user_id' => $user->id, 'feed_id' => $failingBriefly->id]);
+
+        $this->actingAs($user)->get('/home')
+            ->assertOk()
+            ->assertSee('Not updating since Dec 1, 2026: The feed answered 410 Gone.')
+            ->assertSee('Subworthy now checks it once a day.')
+            ->assertDontSee('503 Service Unavailable');
+    }
+
     public function test_home_page_passes_last_7_issues_to_view(): void
     {
         $user = User::factory()->create();
