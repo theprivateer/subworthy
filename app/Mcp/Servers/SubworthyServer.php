@@ -4,6 +4,7 @@ namespace App\Mcp\Servers;
 
 use App\Mcp\Tools\Account;
 use App\Mcp\Tools\AddFilter;
+use App\Mcp\Tools\EmailIssue;
 use App\Mcp\Tools\Issues;
 use App\Mcp\Tools\ReadLater;
 use App\Mcp\Tools\RemoveFilter;
@@ -27,7 +28,8 @@ use Laravel\Mcp\Server\Attributes\Version;
     are kept for a month. Posts have a short AI summary and broad themes when they could be summarised.
 
     You act as the reader who connected, on their own subscriptions, filters, issues and read-later list only.
-    Confirm before unsubscribing: it also takes that feed's posts out of their past issues.
+    Confirm before unsubscribing: it also takes that feed's posts out of their past issues. The email_issue tool emails
+    an issue to the reader's own address again, such as one the issues tool shows wasn't emailed.
     MARKDOWN)]
 class SubworthyServer extends Server
 {
@@ -38,6 +40,7 @@ class SubworthyServer extends Server
         Account::class,
         Issues::class,
         ShowIssue::class,
+        EmailIssue::class,
         SearchPosts::class,
         Subscriptions::class,
         ReadLater::class,

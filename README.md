@@ -11,10 +11,11 @@ Subworthy is a Laravel RSS and podcast aggregator that turns a set of subscribed
 - **AI summaries and themes** — `SummarisePost` sends article content to the configured provider (via `laravel/ai`) and stores a short excerpt plus 1–3 broad topic categories on the post. Summaries are discarded for posts under a word threshold; themes are kept for every post.
 - **Custom fetchers and formatters** — feeds can name a class to scrape richer content than the RSS body provides, or to change how the stored HTML is rendered.
 - **Read Later** — save posts from an issue and revisit them at `/readlater`.
-- **Chat apps (MCP)** — connect Claude, ChatGPT or another MCP client at `/mcp` to read your issues, posts and subscriptions, and to subscribe, unsubscribe, change filters and save posts for later.
+- **Chat apps (MCP)** — connect Claude, ChatGPT or another MCP client at `/mcp` to read your issues, posts and subscriptions, and to email an issue to you again, subscribe, unsubscribe, change filters and save posts for later.
 - **Public archive** — `/@{username}` lists a user's issues; individual issues are publicly viewable; outbound links pass through a tracking redirect.
 - **Automatic housekeeping** — posts and issues are pruned after a month (pruned posts leave a tombstone so they aren't re-imported), and feeds with no subscribers are deleted.
 - **`posts:backfill-summaries` command** — dispatch summary/theme generation for existing posts, interactively or via flags.
+- **`issues:resend` command** — email an issue to its owner again, by its issue number.
 
 ## Project structure
 
@@ -147,8 +148,9 @@ Subworthy is an [MCP](https://modelcontextprotocol.io) server at `/mcp`, so a ch
 | Tool | What it does |
 |---|---|
 | `account` | Who you're connected as, and when your issue goes out |
-| `issues` | Your recent issues, by issue number (the number in the email) |
+| `issues` | Your recent issues, by issue number (the number in the email), and when each was emailed |
 | `issue` | One issue by its number, with its posts grouped by feed |
+| `email_issue` | Email an issue to you again, by its number (your own address only, 5 an hour) |
 | `search_posts` | Recent posts from your feeds, by words or theme |
 | `subscriptions` | Your subscriptions and their filters |
 | `read_later` | Your read-later list |
@@ -168,6 +170,15 @@ php artisan posts:backfill-summaries --feed=3 --force       # re-summarise a fee
 ```
 
 Without `--force`, only posts missing a summary or themes are dispatched. Posts with no stored content are skipped and reported. The command fails fast if the default provider has no API key.
+
+### Sending an issue again
+
+```shell
+php artisan issues:resend 208                            # when there's only one user
+php artisan issues:resend 208 --user=reader@example.com  # or --user=<username>
+```
+
+The number is the one in the email, not the database id; each user's issues are numbered separately. It sends to the issue's owner only, and doesn't create an issue or change `last_delivered_at`.
 
 ### Writing a fetcher
 
@@ -205,7 +216,7 @@ The scheduler runs every minute and dispatches work from stored timestamps:
 4. **`SummarisePost`** sends the post's content to the `PostSummariser` agent and stores the returned `summary` and `themes`. It is dispatched by `FetchFullPost` when a fetcher exists, and directly by `CheckFeed` otherwise.
 5. Users whose `delivery_time` matches the current minute, whose `days_of_week` includes today, and who aren't paused, receive a `CreateDailyIssue` job.
 6. **`CreateDailyIssue`** collects posts created since `last_delivered_at` (or the last two days for a first issue), splits them with `PostFilterService`, and — if anything survived — creates an `Issue` holding the post IDs as JSON, then dispatches `EmailDailyIssue`. `last_delivered_at` advances either way.
-7. **`EmailDailyIssue`** hydrates the issue via `Issue::loadIssue()` and sends the `NewIssue` notification, rendered from `resources/views/mail/issue.blade.php`.
+7. **`EmailDailyIssue`** sends the issue through the `EmailIssue` action: it hydrates the issue via `Issue::loadIssue()`, sends the `NewIssue` notification, rendered from `resources/views/mail/issue.blade.php`, and records `emailed_at`.
 
 Daily jobs prune `Post` and `Issue` records older than a month and remove feeds with no remaining subscribers. Unsubscribing also dispatches `RemoveUnsubscribedArticlesFromIssues`, which strips that feed's posts from the user's existing issues.
 
@@ -217,7 +228,7 @@ Daily jobs prune `Post` and `Issue` records older than a month and remove feeds 
 | `Feed` | Shared across users; URL, `tld`, optional `fetcher`/`formatter` class, `next_check_at` |
 | `Subscription` | Joins User + Feed; optional title override; has many Filters |
 | `Post` | Belongs to Feed; `raw` = original RSS HTML, `fetched_raw` = scraper output, `summary` + `themes` = AI output |
-| `Issue` | Belongs to User; `posts` JSON = included post IDs, `posts_excluded` = filtered-out IDs |
+| `Issue` | Belongs to User; `posts` JSON = included post IDs, `posts_excluded` = filtered-out IDs; `emailed_at` = when its email last went |
 | `ArchivedPost` | Tombstone (feed_id + source_id) preventing re-import after pruning |
 | `ReadLater` | Joins User + Post |
 | `Filter` | Belongs to Subscription; field + operator + pattern |

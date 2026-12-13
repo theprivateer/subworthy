@@ -23,6 +23,7 @@ class Issue extends Model
     {
         return [
             'issue_date' => 'datetime',
+            'emailed_at' => 'datetime',
         ];
     }
 

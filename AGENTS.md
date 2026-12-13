@@ -64,6 +64,7 @@ php artisan tinker             # REPL
 composer lint                  # format everything with Pint
 
 php artisan posts:backfill-summaries   # dispatch SummarisePost for posts missing summary/themes
+php artisan issues:resend 208 --user=reader@example.com   # email an issue to its owner again, by edition
 ```
 
 ## Architecture
@@ -76,7 +77,7 @@ Feed checking and issue delivery are entirely queue-driven. The scheduler fires 
 2. **`FetchFullPost` job** — runs a custom `FetcherContract` implementation to scrape additional content (e.g. `ProducthuntFetcher` scrapes Next.js JSON from the page). Stores result in `Post.fetched_raw`, then dispatches `SummarisePost` so the summary is built from the enriched content.
 3. **`SummarisePost` job** — takes a post **id**, not a model, and returns early if the post is gone or the default AI provider has no key. Sends a truncated, tag-stripped copy of the content to the `PostSummariser` agent and writes `Post.summary` and `Post.themes`. Summaries below `feeds.summarise_min_words` are discarded; themes are always kept.
 4. **`CreateDailyIssue` job** — collects posts since the user's `last_delivered_at` (two days back for a first issue), runs them through `PostFilterService`, stores surviving post IDs as JSON in an `Issue` record, then dispatches `EmailDailyIssue`. `last_delivered_at` advances even when no issue is created.
-5. **`EmailDailyIssue` job** — calls `Issue::loadIssue()` to hydrate `issue_posts`, then sends the `NewIssue` mail notification using the `mail.issue` Markdown template.
+5. **`EmailDailyIssue` job** — runs the `EmailIssue` action, which calls `Issue::loadIssue()` to hydrate `issue_posts`, sends the `NewIssue` mail notification using the `mail.issue` Markdown template, and sets `Issue.emailed_at`. `emailed_at` stays null when the send throws, and is null for issues from before it was recorded (December 2026). The `issues:resend` command and the `email_issue` MCP tool send through the same action; neither creates an issue or moves `last_delivered_at`.
 
 The scheduler (registered in `bootstrap/app.php` via `withSchedule`) skips users with a `paused` timestamp. It also runs `model:prune` daily — both `Post` and `Issue` are pruned after one month. Pruned posts are archived to `ArchivedPost` (feed_id + source_id only) to prevent re-importing. `RemoveUnsubscribedFeeds` also runs daily to delete feeds with no remaining subscribers.
 
@@ -118,7 +119,7 @@ Two fields on `Feed` allow per-feed customisation:
 - `Feed` → many `Subscription` (shared across users); `tld` is used by `DefaultFormatter` to resolve root-relative image paths
 - `Subscription` → belongs to `User` + `Feed`; has many `Filter`; `title` overrides `Feed.title` when set
 - `Post` → belongs to `Feed`; `raw` holds original RSS HTML; `fetched_raw` holds scraper output; `summary` and `themes` (JSON, cast to array) hold AI output
-- `Issue` → belongs to `User`; `posts` JSON column holds included post IDs; `posts_excluded` holds filtered-out IDs
+- `Issue` → belongs to `User`; `edition` is the issue number readers see, unique per user (not the id); `posts` JSON column holds included post IDs; `posts_excluded` holds filtered-out IDs; `emailed_at` is when its email last went. `loadIssue()` puts `issue_posts` on the model as an attribute, so don't `save()` an issue after loading it
 - `ArchivedPost` — tombstone record (feed_id + source_id) to block re-import of pruned posts
 
 `Post::getBodyAttribute()` and `getPreviewAttribute()` render through the feed's formatter on access — they are not stored columns.
@@ -131,7 +132,7 @@ Bootstrap 5 + Alpine.js (bundled via Livewire). SCSS compiled via Vite from `res
 
 `App\Mcp\Servers\SubworthyServer` (`laravel/mcp`) is served at `/mcp` from `routes/ai.php`, behind `auth:api` (Passport), the `mcp:use` scope and the `mcp` rate limit. Chat apps find out how to sign in from the `.well-known` routes `Mcp::oauthRoutes()` registers, register themselves at `oauth/register` (throttled), and are approved by the reader on `resources/views/oauth/authorize.blade.php`. Passport's token lifetimes are set in `AppServiceProvider::configurePassport()`.
 
-The tools are in `app/Mcp/Tools`, extending `SubworthyTool`. Each acts as the reader who connected and only ever reaches their own subscriptions, filters, issues and read-later list; posts are reached through the reader's subscriptions, since feeds and posts are shared. Issues are looked up by `edition` (the number in the email), never by id. Tools that change things call the same actions as the website (`SubscribeByUrl`, `Unsubscribe`, `AddFilter`, `SaveForLater` in `app/Actions`), so a rule added to one applies to both.
+The tools are in `app/Mcp/Tools`, extending `SubworthyTool`. Each acts as the reader who connected and only ever reaches their own subscriptions, filters, issues and read-later list; posts are reached through the reader's subscriptions, since feeds and posts are shared. Issues are looked up by `edition` (the number in the email), never by id. Tools that change things call the same actions as the website (`SubscribeByUrl`, `Unsubscribe`, `AddFilter`, `SaveForLater`, `EmailIssue` in `app/Actions`), so a rule added to one applies to both. `email_issue` only ever sends to the reader's own address and is limited to `App\Mcp\Tools\EmailIssue::PER_HOUR` sends an hour per reader.
 
 Keep the MCP server in step with the website: when a feature is added or its behaviour changes (a new rule, field, limit or refusal), say in the plan whether a tool, its description or the server's instructions should change too. Tests are in `tests/Feature/Mcp`.
 
