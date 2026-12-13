@@ -37,7 +37,7 @@ class McpServerTest extends TestCase
         $names = collect($this->listTools()->assertOk()->json('result.tools'))->pluck('name')->all();
 
         $this->assertEqualsCanonicalizing([
-            'account', 'issues', 'issue', 'search_posts', 'subscriptions', 'read_later',
+            'account', 'issues', 'issue', 'email_issue', 'search_posts', 'subscriptions', 'read_later',
             'subscribe', 'unsubscribe', 'add_filter', 'remove_filter', 'save_for_later', 'remove_from_read_later',
         ], $names);
     }
@@ -49,6 +49,7 @@ class McpServerTest extends TestCase
         $tools = collect($this->listTools()->json('result.tools'))->keyBy('name');
 
         $this->assertTrue($tools['issue']['annotations']['readOnlyHint']);
+        $this->assertArrayNotHasKey('readOnlyHint', (array) ($tools['email_issue']['annotations'] ?? []));
         $this->assertTrue($tools['unsubscribe']['annotations']['destructiveHint']);
         $this->assertTrue($tools['remove_filter']['annotations']['destructiveHint']);
         $this->assertTrue($tools['subscribe']['annotations']['openWorldHint']);

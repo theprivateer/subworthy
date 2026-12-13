@@ -61,6 +61,17 @@ class ReadingToolsTest extends TestCase
             ->assertStructuredContentPath('items.1.posts', 2);
     }
 
+    public function test_issues_says_which_were_emailed(): void
+    {
+        Issue::factory()->create(['user_id' => $this->reader->id, 'edition' => 207, 'emailed_at' => '2026-12-11 06:00:00']);
+        Issue::factory()->create(['user_id' => $this->reader->id, 'edition' => 208]);
+
+        SubworthyServer::actingAs($this->reader)->tool(Issues::class)
+            ->assertOk()
+            ->assertStructuredContentPath('items.0.emailed_at', null)
+            ->assertStructuredContentPath('items.1.emailed_at', '2026-12-11T06:00:00+00:00');
+    }
+
     public function test_issue_shows_one_by_its_number_with_posts_grouped_by_feed(): void
     {
         $saved = Post::factory()->create(['feed_id' => $this->feed->id, 'title' => 'Saved one', 'summary' => 'A short summary.', 'themes' => ['technology']]);

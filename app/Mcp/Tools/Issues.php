@@ -13,7 +13,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('issues')]
-#[Description('Your recent daily issues, newest first: each with its issue number (the number in the email, which the issue tool takes), its date, how many posts it had and its web address. Issues are kept for a month.')]
+#[Description('Your recent daily issues, newest first: each with its issue number (the number in the email, which the issue tool takes), its date, how many posts it had, its web address and when it was emailed (empty if it wasn\'t, or if it\'s from before Subworthy recorded that in December 2026). Issues are kept for a month.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class Issues extends SubworthyTool
@@ -31,6 +31,7 @@ class Issues extends SubworthyTool
                 'date' => $issue->issue_date?->toDateString(),
                 'posts' => count(json_decode((string) $issue->posts, true) ?: []),
                 'url' => route('issue', $issue),
+                'emailed_at' => $issue->emailed_at?->toIso8601String(),
             ])
             ->all();
 

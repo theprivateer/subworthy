@@ -79,4 +79,31 @@ class EmailDailyIssueTest extends TestCase
         Notification::assertSentTo($user, NewIssue::class);
         $this->assertSame('reader@example.com', $user->routeNotificationFor('mail'));
     }
+
+    public function test_it_records_when_the_issue_was_emailed(): void
+    {
+        Notification::fake();
+        $this->travelTo('2026-12-13 06:00:00');
+
+        $issue = Issue::factory()->create(['user_id' => User::factory()->create()->id]);
+
+        EmailDailyIssue::dispatchSync($issue);
+
+        $this->assertSame('2026-12-13 06:00:00', $issue->fresh()->emailed_at->toDateTimeString());
+    }
+
+    public function test_an_issue_that_fails_to_send_is_not_marked_as_emailed(): void
+    {
+        Notification::shouldReceive('send')->andThrow(new \RuntimeException('An email must have a From or Sender header.'));
+
+        $issue = Issue::factory()->create(['user_id' => User::factory()->create()->id]);
+
+        try {
+            EmailDailyIssue::dispatchSync($issue);
+            $this->fail('The send should have failed.');
+        } catch (\RuntimeException) {
+        }
+
+        $this->assertNull($issue->fresh()->emailed_at);
+    }
 }

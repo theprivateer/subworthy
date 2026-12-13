@@ -2,8 +2,8 @@
 
 namespace App\Jobs;
 
+use App\Actions\EmailIssue;
 use App\Models\Issue;
-use App\Notifications\NewIssue;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -33,11 +33,9 @@ class EmailDailyIssue implements ShouldQueue
      *
      * @return void
      */
-    public function handle()
+    public function handle(EmailIssue $emailIssue)
     {
-        $this->issue->loadIssue();
-
-        $this->issue->user->notify(new NewIssue($this->issue));
+        $emailIssue($this->issue);
     }
 
     public function failed(?\Throwable $exception): void
