@@ -11,6 +11,7 @@ use App\Models\Post;
 use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
@@ -240,6 +241,36 @@ class CreateDailyIssueTest extends TestCase
 
         $user->refresh();
         $this->assertTrue($user->last_delivered_at->isAfter($before));
+    }
+
+    public function test_an_issue_whose_email_fails_is_not_repeated_in_the_next_one(): void
+    {
+        // The queue runs inline here, as production's did on 12 Dec 2026, when issue 208's email failed and
+        // issue 209 repeated all of 208's posts.
+        $this->travelTo('2026-12-12 06:00:00');
+        $user = User::factory()->create(['last_delivered_at' => '2026-12-06 06:00:00']);
+        $feed = Feed::factory()->create();
+        Subscription::factory()->create(['user_id' => $user->id, 'feed_id' => $feed->id]);
+        $earlier = Post::factory()->create(['feed_id' => $feed->id, 'created_at' => '2026-12-11 12:00:00']);
+
+        Notification::shouldReceive('send')->once()->andThrow(new \RuntimeException('An email must have a From or Sender header.'));
+
+        try {
+            CreateDailyIssue::dispatchSync($user);
+            $this->fail('The email should have failed.');
+        } catch (\RuntimeException) {
+        }
+
+        $this->assertSame([$earlier->id], json_decode(Issue::where('edition', 1)->value('posts')));
+        $this->assertSame('2026-12-12 06:00:00', $user->fresh()->last_delivered_at->toDateTimeString());
+
+        Queue::fake([EmailDailyIssue::class]);
+        $this->travelTo('2026-12-13 06:00:00');
+        $later = Post::factory()->create(['feed_id' => $feed->id, 'created_at' => '2026-12-12 12:00:00']);
+
+        CreateDailyIssue::dispatchSync($user->fresh());
+
+        $this->assertSame([$later->id], json_decode(Issue::where('edition', 2)->value('posts')));
     }
 
     public function test_first_run_looks_back_two_days_when_last_delivered_at_is_null(): void
