@@ -19,7 +19,7 @@ Work follows Linear, a branch and a pull request, unless Phil says otherwise for
 
 Merging into `main` doesn't deploy (see Deploying, below), but `main` is what the next deploy sends live, so a PR is merged only when it's ready to go live.
 
-A new worktree has no `.env`, `vendor` or `node_modules`. Set one up as CI does: `cp .env.example .env && php artisan key:generate`, `composer install`, `npm ci && npm run build`. The tests don't need a database of their own (see Testing conventions).
+A new worktree has no `.env`, `vendor` or `node_modules`. Set one up as CI does: `cp .env.example .env && php artisan key:generate`, `composer install`, `php artisan passport:keys` (the MCP tests sign in with Passport), `npm ci && npm run build`. The tests don't need a database of their own (see Testing conventions).
 
 ## Before pushing
 
