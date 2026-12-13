@@ -106,7 +106,7 @@ Two fields on `Feed` allow per-feed customisation:
 
 ### Filtering
 
-`PostFilterService` evaluates per-subscription `Filter` records against each post. A filter has `field`, `operator`, and `pattern`. The operator (e.g. `contains`, `does_not_contain`, `regex`) maps to a method via `_camelCase` dynamic dispatch. If any filter returns true, the post is excluded from the issue.
+`PostFilterService` evaluates per-subscription `Filter` records against each post. A filter has `field`, `operator`, and `pattern`; `Filter::FIELDS` and `Filter::OPERATORS` are the only values `AddFilter` accepts (the service reads `$post->{$field}`), and it refuses a regex that doesn't compile, which would otherwise throw in `CreateDailyIssue`. The operator (e.g. `contains`, `does_not_contain`, `regex`) maps to a method via `_camelCase` dynamic dispatch. If any filter returns true, the post is excluded from the issue.
 
 ### User delivery schedule
 
@@ -114,7 +114,7 @@ Two fields on `Feed` allow per-feed customisation:
 
 ### Data model summary
 
-- `User` → many `Subscription`, `Issue`, `ReadLater`; `paused` is a nullable timestamp the scheduler checks (no UI sets it)
+- `User` → many `Subscription`, `Issue`, `ReadLater`; `paused` is a nullable timestamp the scheduler checks (no UI sets it); Passport tokens for chat apps (`HasApiTokens`, `OAuthenticatable`)
 - `Feed` → many `Subscription` (shared across users); `tld` is used by `DefaultFormatter` to resolve root-relative image paths
 - `Subscription` → belongs to `User` + `Feed`; has many `Filter`; `title` overrides `Feed.title` when set
 - `Post` → belongs to `Feed`; `raw` holds original RSS HTML; `fetched_raw` holds scraper output; `summary` and `themes` (JSON, cast to array) hold AI output
@@ -126,6 +126,14 @@ Two fields on `Feed` allow per-feed customisation:
 ### Frontend
 
 Bootstrap 5 + Alpine.js (bundled via Livewire). SCSS compiled via Vite from `resources/scss/style.scss`. Livewire 4 is installed, but the one component — `Article` (`app/Livewire/Article.php` plus `resources/views/livewire/article.blade.php`) — is still a class-based v3-style component rather than a single-file component. It handles inline article expansion and read-later toggling without page reloads.
+
+### MCP server
+
+`App\Mcp\Servers\SubworthyServer` (`laravel/mcp`) is served at `/mcp` from `routes/ai.php`, behind `auth:api` (Passport), the `mcp:use` scope and the `mcp` rate limit. Chat apps find out how to sign in from the `.well-known` routes `Mcp::oauthRoutes()` registers, register themselves at `oauth/register` (throttled), and are approved by the reader on `resources/views/oauth/authorize.blade.php`. Passport's token lifetimes are set in `AppServiceProvider::configurePassport()`.
+
+The tools are in `app/Mcp/Tools`, extending `SubworthyTool`. Each acts as the reader who connected and only ever reaches their own subscriptions, filters, issues and read-later list; posts are reached through the reader's subscriptions, since feeds and posts are shared. Issues are looked up by `edition` (the number in the email), never by id. Tools that change things call the same actions as the website (`SubscribeByUrl`, `Unsubscribe`, `AddFilter`, `SaveForLater` in `app/Actions`), so a rule added to one applies to both.
+
+Keep the MCP server in step with the website: when a feature is added or its behaviour changes (a new rule, field, limit or refusal), say in the plan whether a tool, its description or the server's instructions should change too. Tests are in `tests/Feature/Mcp`.
 
 ### Public profile
 
