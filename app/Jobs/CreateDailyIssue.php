@@ -67,25 +67,35 @@ class CreateDailyIssue implements ShouldQueue
             }
         }
 
-        if (count($posts_filtered)) {
-            $previousEdition = DB::table('issues')->where('user_id', $this->user->id)->max('edition');
+        // Save the issue and move last_delivered_at on together, before the email is sent: if sending fails (and on
+        // the sync queue it fails inside this job), the next issue must still start from here rather than repeat
+        // this one. A failed email can be sent again with issues:resend.
+        $issue = DB::transaction(function () use ($posts_filtered, $posts_excluded) {
+            $issue = null;
 
-            $issue = Issue::create([
-                'user_id' => $this->user->id,
-                'edition' => ($previousEdition ?? 0) + 1,
-                'issue_date' => Carbon::now()->timezone($this->user->timezone),
-                'posts' => json_encode($posts_filtered),
-                'posts_excluded' => json_encode($posts_excluded),
-            ]);
+            if (count($posts_filtered)) {
+                $previousEdition = DB::table('issues')->where('user_id', $this->user->id)->max('edition');
 
-            // Now we can send the email
+                $issue = Issue::create([
+                    'user_id' => $this->user->id,
+                    'edition' => ($previousEdition ?? 0) + 1,
+                    'issue_date' => Carbon::now()->timezone($this->user->timezone),
+                    'posts' => json_encode($posts_filtered),
+                    'posts_excluded' => json_encode($posts_excluded),
+                ]);
+            }
+
+            // Always advance last_delivered_at even when no issue was created, so the
+            // next run doesn't accumulate a growing lookback window of unsent posts.
+            $this->user->last_delivered_at = Carbon::now();
+            $this->user->save();
+
+            return $issue;
+        });
+
+        if ($issue) {
             dispatch(new EmailDailyIssue($issue));
         }
-
-        // Always advance last_delivered_at even when no issue was created, so the
-        // next run doesn't accumulate a growing lookback window of unsent posts.
-        $this->user->last_delivered_at = Carbon::now();
-        $this->user->save();
     }
 
     public function failed(?\Throwable $exception): void
