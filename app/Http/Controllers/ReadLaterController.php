@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\SaveForLater;
 use App\Models\Post;
 use App\Models\ReadLater;
 use App\Models\Subscription;
@@ -45,12 +46,9 @@ class ReadLaterController extends Controller
         ]);
     }
 
-    public function destroy(Request $request, Post $post)
+    public function destroy(Request $request, Post $post, SaveForLater $saveForLater)
     {
-        ReadLater::query()
-            ->where('post_id', $post->id)
-            ->where('user_id', auth()->id())
-            ->delete();
+        $saveForLater->remove($request->user(), $post);
 
         return back();
     }

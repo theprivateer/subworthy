@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Jobs\RemoveUnsubscribedArticlesFromIssues;
+use App\Actions\Unsubscribe;
 use App\Models\Subscription;
 use Illuminate\Http\Request;
 
@@ -42,13 +42,11 @@ class SubscriptionController extends Controller
         return back();
     }
 
-    public function destroy(Subscription $subscription)
+    public function destroy(Subscription $subscription, Unsubscribe $unsubscribe)
     {
         abort_if($subscription->user_id !== auth()->id(), 404);
 
-        $subscription->delete();
-
-        dispatch(new RemoveUnsubscribedArticlesFromIssues($subscription->user));
+        $unsubscribe($subscription);
 
         return redirect()->route('home');
     }

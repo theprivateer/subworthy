@@ -43,10 +43,10 @@ return [
             'provider' => 'users',
         ],
 
+        // Passport signs chat apps in to the MCP server (routes/ai.php).
         'api' => [
-            'driver' => 'token',
+            'driver' => 'passport',
             'provider' => 'users',
-            'hash' => false,
         ],
     ],
 

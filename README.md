@@ -7,10 +7,11 @@ Subworthy is a Laravel RSS and podcast aggregator that turns a set of subscribed
 - **Feed subscriptions** — subscribe by URL; if the URL isn't a feed, Laminas' feed-link discovery is used to find one, and multiple candidates are presented as a choice.
 - **OPML import** — upload an `.opml`/`.xml` export (up to 1 MB). Parsing, de-duplication, and per-feed validation happen on the queue, so nested folder structures import without blocking the request.
 - **Scheduled daily digests** — per-user delivery time, timezone, and days of the week. Users with a `paused` timestamp are skipped by the scheduler.
-- **Per-subscription filters** — `contains`, `does not contain`, `equals`, `does not equal`, `regex`, and `regex no match` against any post field. A single matching filter excludes the post.
+- **Per-subscription filters** — `contains`, `does not contain`, `equals`, `does not equal`, `regex`, and `regex (no match)` against a post's title or body. A single matching filter excludes the post. A regex that doesn't compile is refused.
 - **AI summaries and themes** — `SummarisePost` sends article content to the configured provider (via `laravel/ai`) and stores a short excerpt plus 1–3 broad topic categories on the post. Summaries are discarded for posts under a word threshold; themes are kept for every post.
 - **Custom fetchers and formatters** — feeds can name a class to scrape richer content than the RSS body provides, or to change how the stored HTML is rendered.
 - **Read Later** — save posts from an issue and revisit them at `/readlater`.
+- **Chat apps (MCP)** — connect Claude, ChatGPT or another MCP client at `/mcp` to read your issues, posts and subscriptions, and to subscribe, unsubscribe, change filters and save posts for later.
 - **Public archive** — `/@{username}` lists a user's issues; individual issues are publicly viewable; outbound links pass through a tracking redirect.
 - **Automatic housekeeping** — posts and issues are pruned after a month (pruned posts leave a tombstone so they aren't re-imported), and feeds with no subscribers are deleted.
 - **`posts:backfill-summaries` command** — dispatch summary/theme generation for existing posts, interactively or via flags.
@@ -19,7 +20,8 @@ Subworthy is a Laravel RSS and podcast aggregator that turns a set of subscribed
 
 ```
 app/
-  Actions/          SubscribeToFeed — shared feed + subscription creation
+  Actions/          What the website and the MCP server share: SubscribeToFeed (feed +
+                    subscription creation), SubscribeByUrl, Unsubscribe, AddFilter, SaveForLater
   Ai/Agents/        PostSummariser — laravel/ai agent with structured output
   Console/Commands/ BackfillPostSummaries
   Fetchers/         FetcherContract, AbstractFetcher, ProducthuntFetcher
@@ -30,6 +32,7 @@ app/
                     EmailDailyIssue, ProcessOpmlImport, ImportOpmlFeed,
                     RemoveUnsubscribedFeeds, RemoveUnsubscribedArticlesFromIssues
   Livewire/         Article — inline expansion and read-later toggling
+  Mcp/              SubworthyServer and its tools, for chat apps (routes/ai.php)
   Models/           User, Feed, Subscription, Filter, Post, Issue, ArchivedPost, ReadLater
   Notifications/    NewIssue — the digest email
   Reader/           GuzzleClient — HTTP client for laminas-feed
@@ -41,6 +44,7 @@ config/ai.php       AI provider credentials and defaults
 resources/scss/     Bootstrap 5 theme compiled by Vite
 resources/views/    Blade templates, including mail/issue.blade.php
 routes/web.php      Application routes (auth routes in routes/auth.php)
+routes/ai.php       The MCP server at /mcp and its OAuth discovery routes
 tests/Feature/      The bulk of the suite — jobs, controllers, models, filters
 ```
 
@@ -75,10 +79,11 @@ touch database/database.sqlite
 DB_CONNECTION=sqlite
 ```
 
-Then run the migrations and build the frontend:
+Then run the migrations, create the keys Passport signs chat apps' tokens with, and build the frontend:
 
 ```shell
 php artisan migrate
+php artisan passport:keys
 npm run build
 ```
 
@@ -134,6 +139,25 @@ On the account page, pick a timezone, a delivery time in 15-minute slots, and th
 ### Filters
 
 Each subscription can carry any number of filters, made up of a post `field`, an `operator`, and a `pattern`. `PostFilterService` runs them when the issue is built — a post matching any filter is recorded in `posts_excluded` instead of `posts`.
+
+### Chat apps (MCP)
+
+Subworthy is an [MCP](https://modelcontextprotocol.io) server at `/mcp`, so a chat app such as Claude or ChatGPT can use it as you. Add it as a custom connector with the address `https://<your Subworthy>/mcp`; the chat app sends you to Subworthy to sign in and approve it (OAuth through Laravel Passport, with the `mcp:use` scope), and then acts as you, on your own issues, subscriptions, filters and read-later list only.
+
+| Tool | What it does |
+|---|---|
+| `account` | Who you're connected as, and when your issue goes out |
+| `issues` | Your recent issues, by issue number (the number in the email) |
+| `issue` | One issue by its number, with its posts grouped by feed |
+| `search_posts` | Recent posts from your feeds, by words or theme |
+| `subscriptions` | Your subscriptions and their filters |
+| `read_later` | Your read-later list |
+| `subscribe` | Subscribe to a feed or a website's feed (lists the choices when a site offers several) |
+| `unsubscribe` | Unsubscribe, which also takes that feed's posts out of your past issues |
+| `add_filter`, `remove_filter` | Change a subscription's filters |
+| `save_for_later`, `remove_from_read_later` | Change your read-later list |
+
+The tools call the same actions as the website (`app/Actions`), so the rules are the same either way. Access tokens last a day and are refreshed for up to 90 days.
 
 ### Backfilling summaries
 
@@ -248,7 +272,7 @@ There is no deployment pipeline; CI only lints and tests.
 Deployment is manual. At minimum it needs:
 
 1. `composer install --no-dev --optimize-autoloader` and `npm ci && npm run build`
-2. `php artisan migrate --force`
+2. `php artisan migrate --force`, and once, `php artisan passport:keys` (or set `PASSPORT_PRIVATE_KEY` and `PASSPORT_PUBLIC_KEY`) so chat apps can sign in
 3. `php artisan config:cache route:cache view:cache` (or `php artisan optimize`)
 4. A persistent queue worker (`php artisan queue:work`) and a cron entry running `php artisan schedule:run` every minute — without both, no feeds are checked and no issues are sent
 5. `APP_DEBUG=false` and a real mail transport

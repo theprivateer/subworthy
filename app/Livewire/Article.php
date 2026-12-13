@@ -2,7 +2,7 @@
 
 namespace App\Livewire;
 
-use App\Models\ReadLater;
+use App\Actions\SaveForLater;
 use Livewire\Component;
 
 class Article extends Component
@@ -69,10 +69,7 @@ class Article extends Component
             abort(403);
         }
 
-        ReadLater::create([
-            'post_id' => $this->post->id,
-            'user_id' => auth()->id(),
-        ]);
+        app(SaveForLater::class)->save(auth()->user(), $this->post);
 
         $this->readingLater = true;
     }
@@ -83,10 +80,7 @@ class Article extends Component
             abort(403);
         }
 
-        ReadLater::query()
-            ->where('post_id', $this->post->id)
-            ->where('user_id', auth()->id())
-            ->delete();
+        app(SaveForLater::class)->remove(auth()->user(), $this->post);
 
         $this->readingLater = false;
     }
