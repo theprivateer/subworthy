@@ -24,6 +24,25 @@ class Feed extends Model
         'next_check_at',
     ];
 
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'failing_since' => 'datetime',
+            'checked_daily_since' => 'datetime',
+        ];
+    }
+
+    /**
+     * Whether the feed has failed for long enough that it's only checked once a day.
+     */
+    public function isCheckedDaily(): bool
+    {
+        return $this->checked_daily_since !== null;
+    }
+
     public static function boot()
     {
         parent::boot();

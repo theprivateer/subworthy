@@ -60,6 +60,12 @@
                                     @if($subscription->feed->description)
                                         <span class="text-muted d-block small">{{ $subscription->feed->description }}</span>
                                     @endif
+                                    @if($subscription->feed->isCheckedDaily())
+                                        <span class="text-danger d-block small">
+                                            Not updating since {{ $subscription->feed->failing_since->toFormattedDateString() }}: {{ $subscription->feed->last_error }}
+                                            Subworthy now checks it once a day. Check the feed's address, or unsubscribe.
+                                        </span>
+                                    @endif
                                 </div>
 
                                 <a href="{{ $subscription->feed->website }}" class="btn pe-0" target="_blank">

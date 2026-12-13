@@ -7,12 +7,14 @@ use App\Models\Feed;
 use App\Models\Post;
 use App\Reader\GuzzleClient;
 use Carbon\Carbon;
+use GuzzleHttp\Exception\RequestException;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Laminas\Feed\Reader\Reader;
 
 class CheckFeed implements ShouldQueue
@@ -80,12 +82,20 @@ class CheckFeed implements ShouldQueue
             // not a full datetime. The scheduler compares it against the current UTC time string.
             $this->feed->next_check_at = $start->addHour()->format('Hi');
 
+            // Any success puts a failing feed back on the hourly schedule.
+            $this->feed->failing_since = null;
+            $this->feed->checked_daily_since = null;
+            $this->feed->last_error = null;
+
             $this->feed->save();
         } catch (\Throwable $e) {
             // On failure, back off 15 minutes rather than a full hour to retry sooner. This is
             // written before rethrowing because an uncaught exception would otherwise leave
-            // next_check_at on its old slot, stalling the feed for a full day.
-            $this->feed->next_check_at = $start->addMinutes(15)->format('Hi');
+            // next_check_at on its old slot, stalling the feed for a full day. A feed that is
+            // already checked daily stays daily.
+            $this->feed->next_check_at = $this->feed->isCheckedDaily()
+                ? self::sameTimeTomorrow($start)
+                : $start->addMinutes(15)->format('Hi');
             $this->feed->save();
 
             Log::warning('CheckFeed attempt failed', [
@@ -214,6 +224,71 @@ class CheckFeed implements ShouldQueue
             'attempts' => $this->attempts(),
             'error' => $exception?->getMessage(),
         ]);
+
+        $this->recordFailedCheck($exception);
+    }
+
+    /**
+     * Every attempt failed, so the check failed. A feed failing for long enough, or one that's gone, moves to a
+     * daily check rather than failing every 15 minutes, all day, for good.
+     */
+    private function recordFailedCheck(?\Throwable $exception): void
+    {
+        $feed = Feed::find($this->feed->id);
+
+        if (! $feed) {
+            return;
+        }
+
+        $now = Carbon::now();
+        $feed->failing_since ??= $now;
+        $feed->last_error = $exception ? self::describeFailure($exception) : 'The check failed.';
+
+        $failingTooLong = $feed->failing_since->lte($now->copy()->subHours((int) config('feeds.check_daily_after_hours', 24)));
+
+        if (! $feed->isCheckedDaily() && ($failingTooLong || self::isGone($exception))) {
+            $feed->checked_daily_since = $now;
+        }
+
+        if ($feed->isCheckedDaily()) {
+            $feed->next_check_at = self::sameTimeTomorrow($now);
+        }
+
+        $feed->save();
+    }
+
+    /**
+     * next_check_at is a time of day, so a slot that has just passed comes round again tomorrow. A minute earlier
+     * than now, so a schedule run later this same minute doesn't pick the feed straight up again.
+     */
+    private static function sameTimeTomorrow(Carbon $now): string
+    {
+        return $now->copy()->subMinute()->format('Hi');
+    }
+
+    private static function isGone(?\Throwable $exception): bool
+    {
+        for ($e = $exception; $e; $e = $e->getPrevious()) {
+            if ($e instanceof RequestException && $e->getResponse()?->getStatusCode() === 410) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * A short reason a reader can make sense of, rather than Guzzle's message with the response body in it.
+     */
+    private static function describeFailure(\Throwable $exception): string
+    {
+        if ($exception instanceof RequestException && $response = $exception->getResponse()) {
+            return trim('The feed answered '.$response->getStatusCode().' '.$response->getReasonPhrase()).'.';
+        }
+
+        $firstLine = trim(Str::before(trim($exception->getMessage()), "\n"));
+
+        return Str::limit($firstLine !== '' ? $firstLine : class_basename($exception), 250);
     }
 
     private function isAudioRSS($post)

@@ -56,6 +56,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $schedule->command('model:prune')->daily();
 
+        // Failed jobs are kept for a week, so failed_jobs shows what's failing now rather than everything since launch.
+        $schedule->command('queue:prune-failed', ['--hours' => 168])->daily();
+
         $schedule->call(function () {
             dispatch(new RemoveUnsubscribedFeeds);
         })->daily();

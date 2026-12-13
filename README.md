@@ -13,7 +13,7 @@ Subworthy is a Laravel RSS and podcast aggregator that turns a set of subscribed
 - **Read Later** — save posts from an issue and revisit them at `/readlater`.
 - **Chat apps (MCP)** — connect Claude, ChatGPT or another MCP client at `/mcp` to read your issues, posts and subscriptions, and to email an issue to you again, subscribe, unsubscribe, change filters and save posts for later.
 - **Public archive** — `/@{username}` lists a user's issues; individual issues are publicly viewable; outbound links pass through a tracking redirect.
-- **Automatic housekeeping** — posts and issues are pruned after a month (pruned posts leave a tombstone so they aren't re-imported), and feeds with no subscribers are deleted.
+- **Automatic housekeeping** — posts and issues are pruned after a month (pruned posts leave a tombstone so they aren't re-imported), feeds with no subscribers are deleted, failed jobs are kept for a week, and a feed that has failed for a day (or answers 410 Gone) is checked once a day and flagged on your subscriptions until it works again.
 - **`posts:backfill-summaries` command** — dispatch summary/theme generation for existing posts, interactively or via flags.
 - **`issues:resend` command** — email an issue to its owner again, by its issue number.
 
@@ -152,7 +152,7 @@ Subworthy is an [MCP](https://modelcontextprotocol.io) server at `/mcp`, so a ch
 | `issue` | One issue by its number, with its posts grouped by feed |
 | `email_issue` | Email an issue to you again, by its number (your own address only, 5 an hour) |
 | `search_posts` | Recent posts from your feeds, by words or theme |
-| `subscriptions` | Your subscriptions and their filters |
+| `subscriptions` | Your subscriptions and their filters, and whether each feed is failing |
 | `read_later` | Your read-later list |
 | `subscribe` | Subscribe to a feed or a website's feed (lists the choices when a site offers several) |
 | `unsubscribe` | Unsubscribe, which also takes that feed's posts out of your past issues |
@@ -211,7 +211,7 @@ A formatter turns stored HTML into what's rendered. Implement `FormatterContract
 The scheduler runs every minute and dispatches work from stored timestamps:
 
 1. Feeds whose `next_check_at` (a 4-character `Hi` string) matches the current UTC minute are dispatched as `CheckFeed` jobs.
-2. **`CheckFeed`** imports the feed with `laminas/laminas-feed` over a custom Guzzle client, creating or updating `Post` records. Posts older than a month, and posts with a matching `ArchivedPost` tombstone, are skipped. It then advances `next_check_at` by an hour, or by 15 minutes if the import threw.
+2. **`CheckFeed`** imports the feed with `laminas/laminas-feed` over a custom Guzzle client, creating or updating `Post` records. Posts older than a month, and posts with a matching `ArchivedPost` tombstone, are skipped. It then advances `next_check_at` by an hour, or by 15 minutes if the import threw. When every attempt fails, it records `failing_since` and a short `last_error` on the feed; after `feeds.check_daily_after_hours` (`FEED_CHECK_DAILY_AFTER_HOURS`, 24) of failures, or straight away on 410 Gone, it sets `checked_daily_since` and checks the feed once a day. A successful check clears all three.
 3. **`FetchFullPost`** runs the feed's `FetcherContract` implementation and stores the result in `Post.fetched_raw`.
 4. **`SummarisePost`** sends the post's content to the `PostSummariser` agent and stores the returned `summary` and `themes`. It is dispatched by `FetchFullPost` when a fetcher exists, and directly by `CheckFeed` otherwise.
 5. Users whose `delivery_time` matches the current minute, whose `days_of_week` includes today, and who aren't paused, receive a `CreateDailyIssue` job.
@@ -225,7 +225,7 @@ Daily jobs prune `Post` and `Issue` records older than a month and remove feeds 
 | Model | Notes |
 |---|---|
 | `User` | Auth, delivery schedule, timezone, optional `paused` timestamp |
-| `Feed` | Shared across users; URL, `tld`, optional `fetcher`/`formatter` class, `next_check_at` |
+| `Feed` | Shared across users; URL, `tld`, optional `fetcher`/`formatter` class, `next_check_at`; `failing_since`, `last_error` and `checked_daily_since` while it's failing |
 | `Subscription` | Joins User + Feed; optional title override; has many Filters |
 | `Post` | Belongs to Feed; `raw` = original RSS HTML, `fetched_raw` = scraper output, `summary` + `themes` = AI output |
 | `Issue` | Belongs to User; `posts` JSON = included post IDs, `posts_excluded` = filtered-out IDs; `emailed_at` = when its email last went |

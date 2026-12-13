@@ -90,4 +90,19 @@ return [
 
     'block_private_urls' => env('FEED_BLOCK_PRIVATE_URLS', true),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Check Failing Feeds Daily After
+    |--------------------------------------------------------------------------
+    |
+    | A feed whose checks have failed for this many hours in a row is checked
+    | once a day instead of hourly, so a dead feed stops failing all day long.
+    | A feed that answers 410 Gone moves to a daily check straight away, and
+    | any successful check puts a feed back on the hourly schedule. Set
+    | FEED_CHECK_DAILY_AFTER_HOURS in your .env to override. Defaults to 24.
+    |
+    */
+
+    'check_daily_after_hours' => env('FEED_CHECK_DAILY_AFTER_HOURS', 24),
+
 ];
