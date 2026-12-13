@@ -155,6 +155,7 @@ The PHP `tidy` extension changes what HTMLPurifier outputs when `Output.TidyForm
 - `Feed::boot()` derives `tld` in a `saving` hook from `link ?? url`; never set it manually.
 - `Feed::getWebsiteAttribute()` has a self-comparison bug (marked in the source) that makes it always return `tld`.
 - `Feed.next_check_at` and `User.delivery_time` are 4-character `Hi` strings, not datetimes — the scheduler compares them as strings against `Carbon::now()->format('Hi')`.
+- Text a feed supplies goes in `text` columns, not `string` (`varchar(255)`), since a feed can send any length: `posts.source_id`, `url` and `title`, `archived_posts.source_id`, and `feeds.title` and `link`. PostgreSQL refuses a longer value and SQLite doesn't, so the tests won't catch a `string` column here; `CheckFeedTest` checks these column types. (A 410-character gift link kept one post out of every issue in December 2026.)
 - `PostFilterService::filter()` returns `true` when a post should be **excluded**.
 - Jobs that run after content is written (`SummarisePost`) take an id rather than a model, so they read the current row instead of a stale serialised copy. Follow that pattern for anything queued behind a write.
 

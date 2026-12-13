@@ -23,6 +23,7 @@ use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Laminas\Feed\Reader\Reader;
 use PHPUnit\Framework\AssertionFailedError;
 use Tests\TestCase;
@@ -175,6 +176,32 @@ class CheckFeedTest extends TestCase
             'preview' => 'Post preview',
             'raw' => '<p>Post body</p>',
         ]);
+    }
+
+    /**
+     * SQLite ignores varchar lengths, so the import alone can't show the PostgreSQL
+     * failure this guards against: the column types are checked as well.
+     */
+    public function test_a_post_with_a_link_and_title_over_255_characters_is_imported(): void
+    {
+        $feed = Feed::factory()->create();
+        $link = 'https://example.com/article?accessToken='.str_repeat('a', 400);
+        $title = trim(str_repeat('Long title ', 30));
+
+        $this->bindMockResponse($this->feedXml([
+            ['guid' => 'tag:example.com,2026:/linked//'.str_repeat('1', 300), 'title' => $title, 'link' => $link],
+        ]));
+
+        CheckFeed::dispatchSync($feed);
+
+        $this->assertSame($link, Post::sole()->url);
+        $this->assertSame($title, Post::sole()->title);
+
+        foreach (['posts' => ['source_id', 'url', 'title'], 'archived_posts' => ['source_id'], 'feeds' => ['title', 'link']] as $table => $columns) {
+            foreach ($columns as $column) {
+                $this->assertSame('text', Schema::getColumnType($table, $column), "{$table}.{$column} should be text");
+            }
+        }
     }
 
     public function test_archived_post_is_skipped(): void
