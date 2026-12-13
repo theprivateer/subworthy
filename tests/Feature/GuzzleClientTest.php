@@ -88,7 +88,7 @@ class GuzzleClientTest extends TestCase
     {
         $captured = null;
 
-        $inner = $this->createMock(ClientInterface::class);
+        $inner = $this->createStub(ClientInterface::class);
         $inner->method('request')->willReturnCallback(
             function ($method, $uri, $options) use (&$captured) {
                 $captured = $options['allow_redirects'];

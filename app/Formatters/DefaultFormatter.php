@@ -33,11 +33,6 @@ class DefaultFormatter implements FormatterContract
                 'HTML.Allowed',
                 'p,br,a[href],img[src|alt],blockquote,em,strong,ul,ol,li,pre,code,h1,h2,h3',
             ],
-            // Format end output with Tidy
-            [
-                'Output.TidyFormat',
-                true,
-            ],
             // Assume XHTML 1.0 Strict Doctype
             [
                 'HTML.Doctype',

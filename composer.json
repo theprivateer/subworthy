@@ -13,16 +13,16 @@
     "require": {
         "php": "^8.3",
         "ezyang/htmlpurifier": "^4.13",
-        "guzzlehttp/guzzle": "^7.2",
+        "guzzlehttp/guzzle": "^8.0",
         "laminas/laminas-feed": "^2.14",
-        "laravel/ai": "^0.7.0",
+        "laravel/ai": "^1.6",
         "laravel/framework": "^13.0",
         "laravel/tinker": "^3.0",
         "league/uri": "^7.0",
         "livewire/livewire": "^4.0",
         "spatie/laravel-honeypot": "^4.5",
-        "symfony/browser-kit": "^7.0",
-        "symfony/dom-crawler": "^7.0",
+        "symfony/browser-kit": "^8.2",
+        "symfony/dom-crawler": "^8.2",
         "symfony/http-client": "^8.0",
         "symfony/mailgun-mailer": "^8.0"
     },
@@ -32,7 +32,7 @@
         "laravel/pint": "^1.30",
         "mockery/mockery": "^1.6",
         "nunomaduro/collision": "^8.1",
-        "phpunit/phpunit": "^12.0"
+        "phpunit/phpunit": "^13.0"
     },
     "autoload": {
         "psr-4": {
@@ -50,9 +50,27 @@
         }
     },
     "scripts": {
+        "lint": [
+            "pint --parallel"
+        ],
+        "lint:check": [
+            "pint --parallel --test"
+        ],
+        "test": [
+            "@php artisan config:clear --ansi",
+            "@lint:check",
+            "@php artisan test --compact"
+        ],
+        "ci:check": [
+            "Composer\\Config::disableProcessTimeout",
+            "@test"
+        ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"
+        ],
+        "post-update-cmd": [
+            "@php artisan boost:update --ansi"
         ],
         "post-root-package-install": [
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\""
