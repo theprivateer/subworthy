@@ -15,15 +15,8 @@ class FilterFactory extends Factory
     {
         return [
             'subscription_id' => Subscription::factory(),
-            'field' => fake()->randomElement(['title', 'preview', 'raw']),
-            'operator' => fake()->randomElement([
-                'contains',
-                'does not contain',
-                'equals',
-                'does not equal',
-                'regex()',
-                'regex no match',
-            ]),
+            'field' => fake()->randomElement(array_keys(Filter::FIELDS)),
+            'operator' => fake()->randomElement(Filter::OPERATORS),
             'pattern' => fake()->word(),
         ];
     }

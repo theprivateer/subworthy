@@ -35,6 +35,38 @@ class FilterControllerTest extends TestCase
         ]);
     }
 
+    public function test_store_rejects_a_field_or_operator_the_form_does_not_offer(): void
+    {
+        $user = User::factory()->create();
+        $subscription = Subscription::factory()->create(['user_id' => $user->id]);
+
+        $this->actingAs($user)
+            ->post("/filter/{$subscription->id}/create", [
+                'field' => 'raw',
+                'operator' => 'matches somehow',
+                'pattern' => 'x',
+            ])
+            ->assertSessionHasErrors(['field', 'operator']);
+
+        $this->assertDatabaseCount('filters', 0);
+    }
+
+    public function test_store_refuses_a_regex_that_does_not_compile(): void
+    {
+        $user = User::factory()->create();
+        $subscription = Subscription::factory()->create(['user_id' => $user->id]);
+
+        $this->actingAs($user)
+            ->post("/filter/{$subscription->id}/create", [
+                'field' => 'title',
+                'operator' => 'regex',
+                'pattern' => '/unclosed(/',
+            ])
+            ->assertSessionHasErrors(['pattern']);
+
+        $this->assertDatabaseCount('filters', 0);
+    }
+
     public function test_store_rejects_request_missing_field(): void
     {
         $user = User::factory()->create();
@@ -90,14 +122,14 @@ class FilterControllerTest extends TestCase
         ]);
 
         $this->actingAs($user)->post("/filter/{$filter->id}/edit", [
-            "field_{$filter->id}" => 'raw',
+            "field_{$filter->id}" => 'body',
             "operator_{$filter->id}" => 'equals',
             "pattern_{$filter->id}" => 'new-value',
         ]);
 
         $this->assertDatabaseHas('filters', [
             'id' => $filter->id,
-            'field' => 'raw',
+            'field' => 'body',
             'operator' => 'equals',
             'pattern' => 'new-value',
         ]);

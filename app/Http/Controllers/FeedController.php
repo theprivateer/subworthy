@@ -3,16 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Actions\ExportSubscriptions;
-use App\Actions\SubscribeToFeed;
+use App\Actions\SubscribeByUrl;
 use App\Jobs\ProcessOpmlImport;
-use App\Reader\GuzzleClient;
-use App\Reader\OutboundUrlGuard;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Validation\Rules\File;
-use Laminas\Feed\Reader\Reader;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class FeedController extends Controller
@@ -29,68 +26,23 @@ class FeedController extends Controller
      *
      * @return Response
      */
-    public function store(Request $request, SubscribeToFeed $subscribeToFeed): RedirectResponse|View
+    public function store(Request $request, SubscribeByUrl $subscribeByUrl): RedirectResponse|View
     {
         $data = $request->validate(['url' => 'required|string']);
 
-        // The client enforces this too, on every redirect hop. Checking here as well turns
-        // what would otherwise surface as a fetch failure into a clear validation message.
-        if (! OutboundUrlGuard::isFetchable($data['url'])) {
-            return back()->withErrors(
-                'That URL could not be subscribed to. Enter a public http:// or https:// feed address.'
-            );
+        $result = $subscribeByUrl($request->user()->id, $data['url']);
+
+        if ($result->isRefused()) {
+            return back()->withErrors($result->error);
         }
 
-        Reader::setHttpClient(new GuzzleClient);
-
-        try {
-            Reader::import($data['url']);
-
-            // proceed to subscribing...
-        } catch (\Exception $e) {
-            try {
-                $feedLinks = Reader::findFeedLinks($data['url']);
-
-                if (count($feedLinks) == 1) {
-                    // This href comes from the markup of the page the user pointed us at, so
-                    // it is third-party input in its own right and gets the same check.
-                    $discovered = (string) $feedLinks[0]['href'];
-
-                    if (! OutboundUrlGuard::isFetchable($discovered)) {
-                        return back()->withErrors(
-                            'The feed advertised by that page could not be subscribed to.'
-                        );
-                    }
-
-                    $data['url'] = $discovered;
-                } else {
-                    return view('feed.create', [
-                        'feedLinks' => $feedLinks,
-                    ]);
-                }
-
-                // If there is only one link, use that
-                // Otherwise show a page with feed options
-            } catch (\Exception $e) {
-                $error = $e->getMessage();
-
-                if (str_contains($error, '403 Forbidden')) {
-                    $error = 'Subscribing to '.$data['url'].' resulted in a \'403 Forbidden\' response';
-                } else {
-                    $error = strip_tags($error);
-                    $error = trim($error);
-                    $error = trim($error, ':');
-                }
-
-                $error .= '.  Contact support@subworthy.com for further assistance.';
-
-                return back()->withErrors($error);
-            }
+        if (! $result->isSubscribed()) {
+            return view('feed.create', [
+                'feedLinks' => $result->feedLinks,
+            ]);
         }
 
-        $subscription = $subscribeToFeed($request->user()->id, $data['url']);
-
-        if ($subscription->wasRecentlyCreated === true) {
+        if ($result->subscription->wasRecentlyCreated === true) {
             flash('Subscription created');
         } else {
             flash('A Subscription to this Feed already exists');

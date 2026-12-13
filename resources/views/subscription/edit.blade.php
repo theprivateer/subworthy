@@ -47,8 +47,7 @@
                                         <label for="field_{{ $filter->id }}" class="form-label visually-hidden">Field:</label>
 
                                         <select name="field_{{ $filter->id }}" id="field_{{ $filter->id }}" class="form-control @error('field_' . $filter->id) is-invalid @enderror" required>
-                                            @foreach(['title' => 'Title',
-                                                        'body' => 'Body'] as $field => $label)
+                                            @foreach(\App\Models\Filter::FIELDS as $field => $label)
                                                 <option value="{{ $field }}" @if(old("field_{$filter->id}", $filter->field) == $field) selected @endif >{{ $label }}</option>
                                             @endforeach
                                         </select>
@@ -64,7 +63,7 @@
                                         <label for="operator_{{ $filter->id }}" class="form-label visually-hidden">Operator:</label>
 
                                         <select name="operator_{{ $filter->id }}" id="operator_{{ $filter->id }}" class="form-control @error('operator_' . $filter->id) is-invalid @enderror" required>
-                                            @foreach(['contains', 'equals', 'regex', 'does not contain', 'does not equal', 'regex (no match)'] as $operator)
+                                            @foreach(\App\Models\Filter::OPERATORS as $operator)
                                                 <option value="{{ $operator }}" @if(old("operator_{$filter->id}", $filter->operator) == $operator) selected @endif >{{ $operator }}</option>
                                             @endforeach
                                         </select>
@@ -120,8 +119,7 @@
 
                                         <select name="field" id="field" class="form-control @error('field') is-invalid @enderror" required>
                                             <option disabled selected>Select field...</option>
-                                            @foreach(['title' => 'Title',
-                                                        'body' => 'Body'] as $field => $label)
+                                            @foreach(\App\Models\Filter::FIELDS as $field => $label)
                                                 <option value="{{ $field }}" @if(old('field') == $field) selected @endif >{{ $label }}</option>
                                             @endforeach
                                         </select>
@@ -138,7 +136,7 @@
 
                                         <select name="operator" id="operator" class="form-control @error('operator') is-invalid @enderror" required>
                                             <option disabled selected>Select operation...</option>
-                                            @foreach(['contains', 'equals', 'regex', 'does not contain', 'does not equal', 'regex (no match)'] as $operator)
+                                            @foreach(\App\Models\Filter::OPERATORS as $operator)
                                                 <option value="{{ $operator }}" @if(old('operator') == $operator) selected @endif >{{ $operator }}</option>
                                             @endforeach
                                         </select>

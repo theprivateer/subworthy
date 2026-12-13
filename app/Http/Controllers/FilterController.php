@@ -2,27 +2,25 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\AddFilter;
 use App\Models\Filter;
 use App\Models\Subscription;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 
 class FilterController extends Controller
 {
-    public function store(Request $request, Subscription $subscription)
+    public function store(Request $request, Subscription $subscription, AddFilter $addFilter)
     {
         // Filters decide what is excluded from an issue, so writing one to a subscription
         // you do not own lets you silently empty someone else's newsletter.
         abort_if($subscription->user_id !== auth()->id(), 404);
 
-        $this->validate($request, [
-            'field' => 'required',
-            'operator' => 'required',
-            'pattern' => 'required',
-        ]);
+        $validated = Validator::make($request->all(), AddFilter::rules())
+            ->after(AddFilter::regexMustCompile(...))
+            ->validate();
 
-        $filter = new Filter($request->only(['field', 'operator', 'pattern']));
-
-        $subscription->filters()->save($filter);
+        $addFilter($subscription, $validated['field'], $validated['operator'], $validated['pattern']);
 
         flash('Filter created');
 
@@ -33,11 +31,13 @@ class FilterController extends Controller
     {
         $this->authoriseFilter($filter);
 
-        $validated = $request->validate([
-            'field_'.$filter->id => 'required',
-            'operator_'.$filter->id => 'required',
-            'pattern_'.$filter->id => 'required',
-        ]);
+        $rules = AddFilter::rules();
+
+        $validated = Validator::make($request->all(), [
+            'field_'.$filter->id => $rules['field'],
+            'operator_'.$filter->id => $rules['operator'],
+            'pattern_'.$filter->id => $rules['pattern'],
+        ])->after(fn ($validator) => AddFilter::regexMustCompile($validator, 'operator_'.$filter->id, 'pattern_'.$filter->id))->validate();
 
         $filter->update([
             'field' => $validated['field_'.$filter->id],
