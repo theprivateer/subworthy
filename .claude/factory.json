@@ -1,0 +1,42 @@
+{
+  "linear": {
+    "team": "Subworthy",
+    "key": "SUB"
+  },
+  "state": ".scratchpad/linear",
+  "repos": {
+    "web": {
+      "path": "~/Herd/subworthy",
+      "worktrees": "~/Herd/subworthy-worktrees",
+      "stack": "laravel",
+      "checks": [
+        "npm run build",
+        "composer ci:check"
+      ],
+      "qa": {
+        "port": 8126,
+        "password": "password",
+        "people": "test@example.com, from database/seeders/DatabaseSeeder.php",
+        "database": {
+          "connection": "pgsql",
+          "seed": "DatabaseSeeder"
+        }
+      }
+    }
+  },
+  "never_touch": {
+    "tools": [],
+    "commands": [
+      "forge"
+    ],
+    "notes": [
+      "No Forge and no deploy-website skill: deploying is Phil's.",
+      "Real feeds, the AI provider and real mail: tests fake them, and no stage runs a feed check, a summary or an issue send against the real services."
+    ]
+  },
+  "guidance": [
+    "Issues come from Phil.",
+    "The website and the MCP server (app/Mcp/Tools) call the same actions in app/Actions, so a change to one usually needs the other checked, as AGENTS.md says.",
+    "Production runs PostgreSQL and the tests run SQLite: text a feed supplies goes in text columns, as AGENTS.md says."
+  ]
+}
