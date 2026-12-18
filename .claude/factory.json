@@ -20,7 +20,8 @@
         "database": {
           "connection": "pgsql",
           "seed": "DatabaseSeeder"
-        }
+        },
+        "browsers": ["chromium", "webkit"]
       }
     }
   },
